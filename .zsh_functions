@@ -73,3 +73,37 @@ hwr() {
   name=${*:-${dir:h:t}/${dir:t}}
   herdr workspace rename "$HERDR_WORKSPACE_ID" "$name" >/dev/null
 }
+
+# Get a new session token for aws, and copy it to the sandvault user 
+awsmfa() {
+  /Users/Shared/sv-kalle/repos/codescene/cloud/etc/aws_mfa.sh \
+    -u kalle.norrestam -m "$(op item get --otp wdpqwmm6wq6vovexxjgmbd266e)" || return
+
+  # [empear-dev-mfa] header plus the key lines below it
+  local block
+  block=$(awk '/^\[/{p=($0=="[empear-dev-mfa]")} p' ~/.aws/credentials)
+  [[ -n $block ]] || { echo "no [empear-dev-mfa] section found" >&2; return 1 }
+
+  # Feed a script (with the block as a heredoc) to sh in the sandvault shell via stdin,
+  # which avoids nested quoting through sv's zsh -c
+  {
+    cat <<'SCRIPT'
+f=$HOME/.aws/credentials
+mkdir -p "$HOME/.aws"
+new=$(cat <<'SV_CREDS_EOF'
+SCRIPT
+    print -r -- "$block"
+    cat <<'SCRIPT'
+SV_CREDS_EOF
+)
+tmp=$(mktemp "$f.XXXXXX") || exit 1
+{
+  [ -f "$f" ] && awk '/^\[/{skip=($0=="[empear-dev-mfa]")} !skip' "$f"
+  printf '%s\n' "$new"
+} > "$tmp"
+chmod 600 "$tmp"
+mv "$tmp" "$f"
+SCRIPT
+  } | sv s -- sh -s && echo "Updated [empear-dev-mfa] in sandvault ~/.aws/credentials"
+}
+
